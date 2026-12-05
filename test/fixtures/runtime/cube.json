@@ -5,7 +5,10 @@
   "title": "Runtime fixture",
   "settings": [
     { "key": "account_id", "type": "string", "label": "Account" },
-    { "key": "api_secret", "type": "secret", "label": "Secret" }
+    { "key": "api_secret", "type": "secret", "label": "Secret" },
+    { "key": "account", "type": "select", "label": "Account", "options_from": { "connection": "acc", "options": "accounts", "value": "value", "label": "label" } },
+    { "key": "broken", "type": "select", "label": "Broken", "options_from": { "connection": "acc", "options": "bad" } },
+    { "key": "absent", "type": "select", "label": "Absent", "options_from": { "connection": "acc", "options": "absent" } }
   ],
   "functions": [
     { "key": "echo", "dataset": "things" },

@@ -11,6 +11,18 @@
 //
 // The handler answers 200 {rows, cursor}, or a non-2xx {error} with a short
 // message. It never echoes the connection's access token or a secret setting.
+//
+// The install form asks the Cube for the choices of a select setting with
+// `options_from` (an ad account, a property) by POSTing
+//
+//   {options, connection, settings, version, tenant}
+//
+// `options` is the setting's `options_from.options`; the module that answers it
+// is options/<key>.mjs, whose default export is
+//
+//   async function options({ connection, settings }) → [{ value, label, description? }]
+//
+// and the handler answers 200 {options: [...]}.
 
 import { readFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
@@ -58,13 +70,15 @@ export function readBody (req) {
 
 /** Check the payload's shape; returns the values the function gets. */
 export function readPayload (body) {
-  const { function: fn, dataset, cursor, connection, settings } = body
+  const { function: fn, dataset, cursor, connection, settings, options } = body
+  if (options !== undefined && options !== null && (typeof options !== 'string' || !KEY.test(options))) throw new RequestError('options is not an options key')
   if (fn !== undefined && fn !== null && (typeof fn !== 'string' || !KEY.test(fn))) throw new RequestError('function is not a function key')
   if (dataset !== undefined && dataset !== null && (typeof dataset !== 'string' || !KEY.test(dataset))) throw new RequestError('dataset is not a dataset name')
   if (!(cursor === undefined || cursor === null || typeof cursor === 'string' || (typeof cursor === 'number' && Number.isFinite(cursor)))) throw new RequestError('cursor is not a string, a number or null')
   if (!(connection === undefined || connection === null || isObject(connection))) throw new RequestError('connection is not an object or null')
   if (!(settings === undefined || settings === null || isObject(settings))) throw new RequestError('settings is not an object')
   return {
+    options: options ?? null,
     function: fn ?? null,
     dataset: dataset ?? null,
     cursor: cursor ?? null,
@@ -92,22 +106,58 @@ export function resolveFunction (cube, payload) {
   return fn
 }
 
-/** Import functions/<key>.mjs. The key is checked against the key pattern and
- *  against cube.json, and the path must stay inside functions/. */
-export async function loadFunction (root, key) {
-  if (!KEY.test(key)) throw new RequestError('function is not a function key')
-  const dir = resolve(root, 'functions')
+/** Import <dir>/<key>.mjs (functions/ or options/). The key is checked
+ *  against the key pattern and against cube.json, and the path must stay
+ *  inside that directory. */
+async function loadModule (root, dirName, key, what) {
+  if (!KEY.test(key)) throw new RequestError(`${what} is not a ${what} key`)
+  const dir = resolve(root, dirName)
   const file = resolve(dir, `${key}.mjs`)
-  if (!file.startsWith(dir + sep)) throw new RequestError('function is not a function key')
+  if (!file.startsWith(dir + sep)) throw new RequestError(`${what} is not a ${what} key`)
   let mod
   try {
     mod = await import(pathToFileURL(file).href)
   } catch (err) {
-    if (err?.code === 'ERR_MODULE_NOT_FOUND' && String(err.message).includes(file)) throw new RequestError(`function '${key}' has no module`, 500)
+    if (err?.code === 'ERR_MODULE_NOT_FOUND' && String(err.message).includes(file)) throw new RequestError(`${what} '${key}' has no module`, 500)
     throw err
   }
-  if (typeof mod.default !== 'function') throw new RequestError(`function '${key}' exports no default function`, 500)
+  if (typeof mod.default !== 'function') throw new RequestError(`${what} '${key}' exports no default function`, 500)
   return mod.default
+}
+
+/** Import functions/<key>.mjs. */
+export function loadFunction (root, key) {
+  return loadModule(root, 'functions', key, 'function')
+}
+
+/** Import options/<key>.mjs. */
+export function loadOptions (root, key) {
+  return loadModule(root, 'options', key, 'options')
+}
+
+/** The cube.json setting whose `options_from.options` is the key. */
+export function resolveOptions (cube, key) {
+  const settings = Array.isArray(cube?.settings) ? cube.settings : []
+  const setting = settings.find((s) => s?.options_from?.options === key)
+  if (!setting) throw new RequestError(`no setting takes its options from '${key}'`, 404)
+  return setting
+}
+
+export const MAX_OPTIONS = 500
+const MAX_OPTION_TEXT = 300
+
+/** The options module's answer as [{value, label, description?}], or an error. */
+export function checkOptions (result) {
+  if (!Array.isArray(result)) throw new RequestError('the options did not return a list', 500)
+  if (result.length > MAX_OPTIONS) throw new RequestError(`the options returned more than ${MAX_OPTIONS} choices`, 500)
+  const text = (v) => typeof v === 'string' && v.length > 0 && v.length <= MAX_OPTION_TEXT
+  return result.map((o) => {
+    if (!isObject(o) || !text(o.value) || !text(o.label)) throw new RequestError('the options returned a choice without a value and a label', 500)
+    if (o.description !== undefined && o.description !== null && !(typeof o.description === 'string' && o.description.length <= MAX_OPTION_TEXT)) {
+      throw new RequestError('the options returned a description that is not text', 500)
+    }
+    return o.description ? { value: o.value, label: o.label, description: o.description } : { value: o.value, label: o.label }
+  })
 }
 
 /** The function's answer as {rows, cursor}, or an error. */
@@ -158,6 +208,14 @@ export function createHandler ({ root }) {
     try {
       payload = readPayload(readBody(req))
       cube = await readCube(root)
+      if (payload.options) {
+        resolveOptions(cube, payload.options)
+        const listOptions = await loadOptions(root, payload.options)
+        const started = Date.now()
+        const options = checkOptions(await listOptions({ connection: payload.connection, settings: payload.settings }))
+        log(`options ${payload.options}: ${options.length} choices in ${Date.now() - started} ms`)
+        return res.json({ options })
+      }
       const fn = resolveFunction(cube, payload)
       const fetchRows = await loadFunction(root, fn.key)
       const started = Date.now()

@@ -8,7 +8,8 @@
     "validate": "node scripts/cube.mjs validate --catalog test/catalog.json",
     "validate:online": "node scripts/cube.mjs validate --online --catalog test/catalog.json",
     "bundle": "node scripts/cube.mjs bundle --catalog test/catalog.json --out dist/release.json",
-    "test": "npm run validate"
+    "test": "node --test test/*.test.mjs && npm run validate",
+    "test:unit": "node --test test/*.test.mjs"
   },
   "engines": {
     "node": ">=22"

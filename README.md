@@ -48,6 +48,7 @@ one runtime per Cube, PE-1765). The repo carries everything the runtime needs:
 | Install command | `npm ci --omit=dev` (the Cube has no runtime dependencies; dev dependencies are the validator's) |
 | Node | 22 or newer (`engines`) |
 | Functions | `functions/<key>.mjs`, one per `cube.json` `functions[]` entry |
+| Options | `options/<key>.mjs`, one per `options_from.options` of a select setting |
 | Shared helpers | `lib/window.mjs` (days to read, cursor, time budget), `lib/http.mjs` (retries, provider errors) |
 
 `cube.schema.json` has no field for an entrypoint or a build command (`additionalProperties:
@@ -83,6 +84,46 @@ Errors answer `{error: "<short message>"}`: 400/404 for a bad request, 502 when 
 API failed (`ProviderError`), 500 for anything else. The message is cut to 300 characters and
 never carries the access token, a `secret` setting, a bearer value or an `access_token`
 parameter.
+
+### Choices for a setting (`options_from`)
+
+A select setting can take its choices from the Cube's code instead of a fixed `options` list,
+for things only the tenant's login knows (the ad accounts it reaches, a property):
+
+```json
+{ "key": "account", "type": "select", "required": true,
+  "label": { "en": "Ad account", "de": "Werbekonto" },
+  "options_from": { "connection": "google", "options": "accounts", "value": "value", "label": "label" } }
+```
+
+Once the tenant has connected `connection`, the install form asks for the choices with a body
+without `function` and `dataset`:
+
+```json
+{ "options": "accounts", "connection": { "key": "google", "provider": "google", "access_token": "…" },
+  "settings": {}, "version": "1.0.0", "tenant": "…" }
+```
+
+The entry checks `options` against the key pattern and against `cube.json` (some setting must
+name it in `options_from.options`, else 404), imports `options/<key>.mjs` and calls its default
+export with `{connection, settings}`. It returns `[{value, label, description?}]` (strings, at
+most 500 choices, each text at most 300 characters); the entry answers `200 {options: [...]}`.
+The stored setting value is the chosen `value`, a string. Errors are the same as for a
+function, and the token never appears in them.
+
+```js
+// options/accounts.mjs
+import { requestJson, accessToken } from '../lib/http.mjs'
+
+export default async function options ({ connection }) {
+  const token = accessToken(connection, 'google')
+  /* call the provider, map each account */
+  return [{ value: '1234567890', label: 'Shop DE (123-456-7890)' }]
+}
+```
+
+`cube.mjs validate` fails when `options_from.connection` is not in `connections[]` and warns
+when `options/<key>.mjs` is missing.
 
 ### Writing a function
 

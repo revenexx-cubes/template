@@ -17,6 +17,10 @@ entry names its Linear issue.
   `functions/<key>.mjs` for a key declared in `cube.json`, answers `{rows, cursor}` or a short
   error without the token; `lib/window.mjs` (90-day backfill, three-day re-read, time budget)
   and `lib/http.mjs` (retries on 429/5xx, provider errors); tests with `node --test`.
+- Choices for a select setting from the Cube's code (PE-1765): `options_from` in
+  `cube.schema.json`, a body `{options, connection, settings}` answered by
+  `options/<key>.mjs` as `{options: [{value, label, description?}]}`, and a validator check
+  that the connection is declared.
 
 ### Open
 

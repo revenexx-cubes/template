@@ -121,7 +121,7 @@ test('redact removes tokens, bearer values and access_token parameters', () => {
 test('readBody, readPayload and resolveFunction', () => {
   assert.deepEqual(readBody({ body: { a: 1 } }), { a: 1 })
   assert.throws(() => readBody({}), RequestError)
-  assert.deepEqual(readPayload({}), { function: null, dataset: null, cursor: null, connection: null, settings: {} })
+  assert.deepEqual(readPayload({}), { options: null, function: null, dataset: null, cursor: null, connection: null, settings: {} })
   assert.throws(() => resolveFunction({ functions: [] }, readPayload({})), RequestError)
 })
 
@@ -131,4 +131,71 @@ test('src/main.js exports the handler for the Cube root', async () => {
   const res = fakeRes()
   await main({ req: { bodyText: JSON.stringify({ function: 'nope' }) }, res })
   assert.equal(res.out.status, 404)
+})
+
+// ---- options (PE-1765): the choices of a select setting with options_from
+
+const optionsBody = (over = {}) => ({
+  options: 'accounts',
+  connection: { key: 'acc', provider: 'google', account_id: '1', access_token: TOKEN, expires_at: null, scopes: [] },
+  settings: { region: 'eu' },
+  version: '1.0.0',
+  tenant: 't1',
+  ...over,
+})
+
+test('options/<key>.mjs answers {options} for a setting that takes its choices from it', async () => {
+  const r = await call(optionsBody())
+  assert.equal(r.status, 200)
+  assert.deepEqual(r.body, {
+    options: [
+      { value: '1', label: 'Account one (google)' },
+      { value: '2', label: 'Account two', description: 'eu' },
+    ],
+  })
+  assert.ok(r.logs.some((l) => l.startsWith('options accounts: 2 choices')))
+})
+
+test('options wins over function and dataset', async () => {
+  const r = await call(optionsBody({ function: 'echo', dataset: 'things' }))
+  assert.equal(r.status, 200)
+  assert.ok(Array.isArray(r.body.options))
+})
+
+test('an options key no setting names is 404', async () => {
+  const r = await call(optionsBody({ options: 'nobody' }))
+  assert.equal(r.status, 404)
+  assert.match(r.body.error, /no setting takes its options from 'nobody'/)
+})
+
+test('an options key that is not a key is refused', async () => {
+  for (const options of ['../functions/echo', 'Accounts', 7]) {
+    const r = await call(optionsBody({ options }))
+    assert.equal(r.status, 400)
+  }
+})
+
+test('a missing options module and a bad answer are 500', async () => {
+  const absent = await call(optionsBody({ options: 'absent' }))
+  assert.equal(absent.status, 500)
+  assert.match(absent.body.error, /options 'absent' has no module/)
+  const bad = await call(optionsBody({ options: 'bad' }))
+  assert.equal(bad.status, 500)
+  assert.match(bad.body.error, /without a value and a label/)
+})
+
+test('a provider failure listing options is 502 and never echoes the token', async () => {
+  const r = await call(optionsBody({ connection: { key: 'acc', provider: 'google', access_token: 'fail' } }))
+  assert.equal(r.status, 502)
+  const r2 = await call(optionsBody({ connection: { key: 'acc', provider: 'google', access_token: TOKEN } }))
+  assert.equal(r2.status, 200)
+  assert.ok(!JSON.stringify(r2).includes(TOKEN))
+})
+
+test('checkOptions bounds the list and keeps only value, label and description', async () => {
+  const { checkOptions, MAX_OPTIONS } = await import('../src/runtime.js')
+  assert.deepEqual(checkOptions([{ value: 'a', label: 'A', extra: 'x' }]), [{ value: 'a', label: 'A' }])
+  assert.throws(() => checkOptions({}), /did not return a list/)
+  assert.throws(() => checkOptions(Array.from({ length: MAX_OPTIONS + 1 }, (_, i) => ({ value: String(i), label: 'x' }))), /more than/)
+  assert.throws(() => checkOptions([{ value: 'a', label: 'A', description: 5 }]), /description/)
 })

@@ -273,6 +273,12 @@ export async function validate(dir, flags = {}) {
     const file = join(root, 'functions', f.key)
     if (!existsSync(file) && !existsSync(`${file}.js`) && !existsSync(`${file}.mjs`)) w('cube.json', `/functions/${i}`, `no source found at functions/${f.key}(.js|.mjs|/)`)
   }
+  for (const [i, s] of (cube.settings || []).entries()) {
+    const from = s.options_from
+    if (!from) continue
+    if (!connections.has(from.connection)) p('cube.json', `/settings/${i}/options_from`, `connection '${from.connection}' is not declared in cube.json connections[]`)
+    if (!existsSync(join(root, 'options', `${from.options}.mjs`))) w('cube.json', `/settings/${i}/options_from`, `no source found at options/${from.options}.mjs`)
+  }
   if ((docs.analytics?.views || []).length) p('analytics.json', '/views', 'a Cube has no entities; declare datasets, not views')
   for (const [name, ds] of datasets) {
     const at = `/datasets/${[...datasets.keys()].indexOf(name)}`

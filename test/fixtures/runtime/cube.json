@@ -1,0 +1,18 @@
+{
+  "name": "runtime-fixture",
+  "vendor": "revenexx",
+  "version": "0.0.0",
+  "title": "Runtime fixture",
+  "settings": [
+    { "key": "account_id", "type": "string", "label": "Account" },
+    { "key": "api_secret", "type": "secret", "label": "Secret" }
+  ],
+  "functions": [
+    { "key": "echo", "dataset": "things" },
+    { "key": "boom", "dataset": "boom_rows" },
+    { "key": "provider_down", "dataset": "provider_rows" },
+    { "key": "bad_result", "dataset": "bad_rows" },
+    { "key": "no_default", "dataset": "no_default_rows" },
+    { "key": "missing", "dataset": "missing_rows" }
+  ]
+}

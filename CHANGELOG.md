@@ -12,3 +12,14 @@ entry names its Linear issue.
 - The template: six contract files, an example shared dataset from `data/targets.csv`, a
   metric, a derived metric over `orders.revenue_net`, a report and a dashboard;
   `scripts/cube.mjs` with vendored schemas; `scripts/init.mjs`; CI.
+- Runtime entry for Cube functions (PE-1765): `src/main.js` reads the execution body
+  `{function, dataset, cursor, connection, settings, version, tenant}`, imports
+  `functions/<key>.mjs` for a key declared in `cube.json`, answers `{rows, cursor}` or a short
+  error without the token; `lib/window.mjs` (90-day backfill, three-day re-read, time budget)
+  and `lib/http.mjs` (retries on 429/5xx, provider errors); tests with `node --test`.
+
+### Open
+
+- analytics-api appends on a run with a cursor. A function that re-reads days (late
+  conversions) needs the writer to replace the rows of the days it returns, or the re-read
+  days are counted twice.

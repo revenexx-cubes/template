@@ -156,7 +156,15 @@ npm test                  # unit tests (node --test) + validate
 npm run validate          # schemas (vendored, offline) + release rules + references
 npm run validate:online   # the same against https://schemas.revenexx.com
 npm run bundle            # dist/release.json — the body for POST /cubes/releases
+npm run preview           # reports and dashboards in the Analytics Studio renderer, http://localhost:3040
 ```
+
+`npm run preview` starts `@revenexx/studio-analytics-devkit` (Node 24.15 or newer; the first
+start builds the preview and takes a few minutes). It shows the Cube's reports and dashboards
+with mock numbers and lists every reference the catalog cannot resolve. With
+`ANALYTICS_STUDIO_API_KEY` (scope `analytics`) and `ANALYTICS_STUDIO_TENANT` set, the other
+packages come from that tenant's live catalog and their numbers are real; the Cube's own
+metrics stay mock until it is installed there.
 
 `test/catalog.json` lists the metric and dimension keys of the apps in `requires`; record it
 with the workspace's `skills/validate-cube/scripts/catalog-snapshot.mjs`. `scripts/cube.mjs`
